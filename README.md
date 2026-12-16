@@ -1,5 +1,9 @@
 # MCSD Offline AI Assistant
 
+# 1. Clone the repo
+git clone https://github.com/sagarswain-lab/MCSD-assistant.git
+cd MCSD-assistant
+
 ## One-Command Installation
 
 ### Option 1: Run the install script (recommended)
