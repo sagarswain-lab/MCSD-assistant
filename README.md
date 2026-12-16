@@ -51,16 +51,60 @@ Target platform: Ubuntu 22.04 / 24.04, CPU-only, 8 GB RAM.
 ## Requirements
 
 - Ubuntu 22.04 or 24.04 (x86_64 for the pinned llama.cpp runtime)
-- Python 3.9+ with `python3-venv` (`sudo apt install python3 python3-venv`)
+- Python 3.9+ (`python3-venv` recommended: `sudo apt install python3 python3-venv`;
+  `install.sh` also has a pip bootstrap fallback if `python3-venv` is missing)
 - ~1.2 GB free disk for the model plus ~30 MB for the llama.cpp runtime
 - Internet access **once** to download the model/runtime (afterwards fully
   offline); the app itself can be installed with `--skip-model` and used
   without a model for retrieval/execution/ARM analysis.
 
+**Lab documents are not in this repository.** The Lab 1–6 DOCX/PDF/ZIP files
+are course material and are intentionally not uploaded to GitHub. Each user
+must supply their own copy and import it locally (step 4 below).
+
+## Quick start on another Ubuntu PC
+
+Clone the repository and run the user-level installer (no administrator rights
+required; the virtual environment is created and used automatically):
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/sagarswain-lab/MCSD-assistant.git
+cd MCSD-assistant
+
+# 2. Install the app, Python dependencies, local model and llama.cpp runtime
+#    (around 1.2 GB download once; no sudo needed)
+./install.sh
+
+# 3. Reload your shell so the `mcsd` launcher is on PATH
+source ~/.bashrc
+
+# 4. Import YOUR OWN Lab 1-6 documents (ZIP, DOCX, PDF, TXT or a folder)
+#    Replace the path with the actual place you saved the lab files.
+mcsd import ~/Downloads/MCSD_Lab_1-6_Documents.zip
+
+# 5. Verify the setup and start using the assistant
+mcsd doctor
+mcsd
+```
+
+If `./install.sh` says permission denied (for example if the executable bit was
+lost while copying), run it as `bash install.sh`. To install without
+downloading the model yet (retrieval, Python execution and ARM analysis still
+work), use `./install.sh --skip-model` and later run `mcsd model install`.
+Then inside the interactive shell try:
+
+```text
+mcsd > /lab 1
+mcsd > /ask Show Lab 6 Question 2
+mcsd > /python print(0xF0F0F0F0 & 0x0FF00FF0)
+mcsd > /exit
+```
+
 ## Installation (user-level, no administrator rights)
 
 ```bash
-cd MCSD-CLI
+cd MCSD-assistant
 ./install.sh
 ```
 
@@ -97,17 +141,17 @@ python3 -m venv .venv
 .venv/bin/python mcsd.py status
 ```
 
-## Quick start
+## Using MCSD
 
 ```bash
-# 1. Launch the interactive shell (or run subcommands directly)
-mcsd
-
-# 2. Import lab documents (ZIP, DOCX, PDF, TXT, code files or folders)
+# 1. Import lab documents (ZIP, DOCX, PDF, TXT, code files or folders)
 mcsd import ~/Downloads/MCSD_Lab_1-6_Documents.zip
 
-# 3. Check everything is wired up
+# 2. Check everything is wired up
 mcsd doctor
+
+# 3. Launch the interactive shell (or run subcommands directly)
+mcsd
 ```
 
 ### Subcommands
