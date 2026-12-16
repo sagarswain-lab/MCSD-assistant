@@ -1,128 +1,93 @@
-#!/bin/bash
-set -e
-# Build script for MCSD CLI on WSL Ubuntu 24.04
-# This script creates a standalone PyInstaller binary and an AppImage.
+#!/usr/bin/env bash
+# Build script for the MCSD CLI.
+#
+# Outputs (under ./dist):
+#   dist/mcsd/mcsd                          PyInstaller frozen executable (onedir)
+#   dist/mcsd-assistant_<version>_<arch>.deb  Debian package (when dpkg-deb is available)
+#   dist/MCSD-Assistant.AppImage            Portable AppImage (when appimagetool is available)
+#
+# The local Qwen model and llama.cpp runtime are NOT bundled; they are installed
+# per user by `mcsd model install` / install.sh into ~/.local/share/mcsd-assistant.
+set -euo pipefail
 
-cd "/mnt/c/Users/sagar/OneDrive/Documents/Default Project/MCSD-CLI"
-export MCSD_HOME=/mnt/c/Users/sagar/.local/share/mcsd-assistant
-export MCSD_CONFIG=/mnt/c/Users/sagar/.local/share/mcsd-assistant/config.json
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$APP_DIR"
 
-# Activate venv
-. .venv/bin/activate
+VERSION="${MCSD_VERSION:-1.0.0}"
+DIST_DIR="${DIST_DIR:-$APP_DIR/dist}"
+BUILD_DIR="${BUILD_DIR:-$APP_DIR/.build}"
+VENV_DIR="${MCSD_BUILD_VENV:-$APP_DIR/.venv}"
 
-# Create data directory structure
-mkdir -p "$MCSD_HOME" "$MCSD_HOME/models" "$MCSD_HOME/database" "$MCSD_HOME/knowledge" "$MCSD_HOME/runtime" "$MCSD_HOME/logs" "$MCSD_HOME/originals" "$MCSD_HOME/exports" "$MCSD_HOME/models"
-
-# Check if model is installed
-if [ ! -f "$MCSD_HOME/models/qwen2.5-1.5b-instruct-q4_k_m.gguf" ]; then
-    echo "Qwen model not found. Downloading..."
-    MODEL_DIR="$MCSD_HOME/models"
-    MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-    curl -L --fail --retry 3 -C - -o "$MODEL_DIR/qwen2.5-1.5b-instruct-q4_k_m.gguf.part" "$MODEL_URL" 2>&1 || {
-        echo "Model download failed. Please download manually from $MODEL_URL"
-        exit 1
-    }
-    mv "$MODEL_DIR/qwen2.5-1.5b-instruct-q4_k_m.gguf.part" "$MODEL_DIR/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-    echo "Model installed."
+echo "=== Building MCSD Offline AI Assistant $VERSION ==="
+if [ "$(uname -s)" != "Linux" ]; then
+    echo "ERROR: Linux is required to build the Linux executable." >&2
+    exit 1
 fi
 
-# Check if llama.cpp runtime is installed
-if [ ! -f "$MCSD_HOME/runtime/llama-server" ]; then
-    echo "llama.cpp runtime not found. Downloading..."
-    RUNTIME_DIR="$MCSD_HOME/runtime"
-    curl -L --fail --retry 3 -o /tmp/llama-b13361.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-x64.tar.gz" 2>&1 || {
-        echo "Runtime download failed"
+# Build virtual environment with runtime + build dependencies.
+if [ ! -x "$VENV_DIR/bin/python" ] || ! "$VENV_DIR/bin/python" -c "import PyInstaller, rich, docx, pypdf" >/dev/null 2>&1; then
+    echo "Creating build virtual environment at $VENV_DIR ..."
+    rm -rf "$VENV_DIR"
+    if ! python3 -m venv "$VENV_DIR" >/dev/null 2>&1; then
+        echo "python3-venv is unavailable; using a pip-free venv and bootstrapping pip."
+        python3 -m venv --without-pip "$VENV_DIR"
+    fi
+fi
+PY="$VENV_DIR/bin/python"
+if ! "$PY" -c "import PyInstaller, rich, docx, pypdf" >/dev/null 2>&1; then
+    mkdir -p "$BUILD_DIR"
+    if ! "$PY" -m pip --version >/dev/null 2>&1; then
+        PIP_URL="https://bootstrap.pypa.io/get-pip.py"
+        GET_PIP="$BUILD_DIR/get-pip.py"
+        rm -f "$GET_PIP"
+        if curl -fsSL "$PIP_URL" -o "$GET_PIP" 2>/dev/null || wget -q "$PIP_URL" -O "$GET_PIP" 2>/dev/null; then
+            "$PY" "$GET_PIP" --quiet >/dev/null 2>&1 || true
+        fi
+        rm -f "$GET_PIP"
+    fi
+    if ! "$PY" -m pip --version >/dev/null 2>&1; then
+        echo "ERROR: pip is unavailable in the build venv. Install python3-venv and retry." >&2
         exit 1
-    }
-    tar xzf /tmp/llama-b13361.tar.gz -C "$RUNTIME_DIR"
-    chmod +x "$RUNTIME_DIR/llama-server"
-    chmod +x "$RUNTIME_DIR/llama-cli"
-    echo "llama.cpp runtime installed."
+    fi
+    "$PY" -m pip install --quiet --upgrade pip
+    "$PY" -m pip install --quiet -r "$APP_DIR/requirements-dev.txt"
 fi
 
-# Set correct permissions
-chmod +x "$MCSD_HOME/runtime/llama-server"
-chmod +x "$MCSD_HOME/runtime/llama-cli"
+# 1. Frozen executable (onedir).  mcsd.spec bundles database/schema.sql and config.json.
+echo "Building PyInstaller executable..."
+rm -rf "$BUILD_DIR/pyinstaller" "$DIST_DIR/mcsd"
+mkdir -p "$DIST_DIR"
+"$PY" -m PyInstaller --noconfirm --clean \
+    --workpath "$BUILD_DIR/pyinstaller" \
+    --distpath "$DIST_DIR" \
+    "$APP_DIR/mcsd.spec"
 
-# Build PyInstaller binary
-echo "Building PyInstaller binary..."
-python3 -m PyInstaller \
-    --name "mcsd" \
-    --workpath /tmp/pyinstaller_work \
-    --distpath /tmp/pyinstaller_dist \
-    --noconfirm \
-    mcsd.py
+BIN="$DIST_DIR/mcsd/mcsd"
+if [ ! -x "$BIN" ]; then
+    echo "ERROR: PyInstaller did not produce $BIN" >&2
+    exit 1
+fi
+"$BIN" --version
+echo "Frozen executable: $BIN"
 
-echo "PyInstaller binary built at /tmp/pyinstaller_dist/mcsd"
+# 2. Debian package (valid control file, launcher in /usr/bin/mcsd, desktop entry).
+if command -v dpkg-deb >/dev/null 2>&1; then
+    echo "Building .deb package..."
+    bash "$APP_DIR/packaging/build_deb.sh" "$DIST_DIR" "$VERSION"
+else
+    echo "dpkg-deb not found; skipping .deb package."
+fi
 
-# Create AppImage (if appimage-builder is available)
-if command -v appimage-builder &>/dev/null; then
+# 3. Optional portable AppImage.
+if command -v appimagetool >/dev/null 2>&1; then
     echo "Building AppImage..."
-    # Create AppDir
-    mkdir -p /tmp/appimage/AppDir
-    cp /tmp/pyinstaller_dist/mcsd /tmp/appimage/AppDir/
-    # Copy runtime dependencies
-    cp "$MCSD_HOME/runtime/llama-server" /tmp/appimage/AppDir/
-    cp "$MCSD_HOME/models/qwen2.5-1.5b-instruct-q4_k_m.gguf" /tmp/appimage/AppDir/
-    # Create AppRun
-    cat > /tmp/appimage/AppDir/AppRun << 'RUNEOF'
-#!/bin/bash
-HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
-export MCSD_HOME="$HOME/.local/share/mcsd-assistant"
-export LD_LIBRARY_PATH="$HERE/usr/lib:$HERE/lib:$LD_LIBRARY_PATH"
-exec "$HERE/mcsd" "$@"
-RUNEOF
-    chmod +x /tmp/appimage/AppDir/AppRun
-    # Use appimage-builder to create the final AppImage
-    appimage-builder --recipe-file /dev/stdin << 'RECIPEEOF'
-custom: outdir: /tmp/appimage
-- name: MCSD-CLI
-  type: portable
-  files:
-    - path: /tmp/appimage/AppDir/mcsd
-      is_executable: true
-    - path: /tmp/appimage/AppDir/llama-server
-    - path: /tmp/appimage/AppDir/qwen2.5-1.5b-instruct-q4_k_m.gguf
-RECIPEEOF
-    echo "AppImage built at /tmp/appimage/AppDir/"
+    bash "$APP_DIR/packaging/build_appimage.sh" "$DIST_DIR" "$VERSION"
 else
-    echo "appimage-builder not found; skipping AppImage creation."
-fi
-
-# Create a desktop entry
-mkdir -p "$HOME/.local/share/applications"
-cat > "$HOME/.local/share/applications/mcsd.desktop" << 'DEEOF'
-[Desktop Entry]
-Name=MCSD Offline AI Assistant
-Comment=Modern Computing Systems Design CSE 2221 assistant
-Exec=/tmp/pyinstaller_dist/mcsd
-Terminal=false
-Type=Application
-Categories=Education;Science;
-Keywords=offline;ai;assistant;python;arm;cpu;
-DEEOF
-chmod +x "$HOME/.local/share/applications/mcsd.desktop"
-
-# Create a global mcsd launcher in /usr/local/bin if possible
-if [ -w /usr/local/bin ]; then
-    cat > /usr/local/bin/mcsd << 'LAUNCHEOF'
-#!/bin/bash
-cd /mnt/c/Users/sagar/OneDrive/Documents/Default\ Project/MCSD-CLI
-export MCSD_HOME="${MCSD_HOME:-$HOME/.local/share/mcsd-assistant}"
-export MCSD_CONFIG="${MCSD_CONFIG:-$HOME/.local/share/mcsd-assistant/config.json}"
-export PATH="/mnt/c/Users/sagar/OneDrive/Documents/Default\ Project/MCSD-CLI/.venv/bin:$PATH"
-exec .venv/bin/python mcsd.py "$@"
-LAUNCHEOF
-    chmod +x /usr/local/bin/mcsd
-    echo "Global launcher installed at /usr/local/bin/mcsd"
-else
-    echo "Cannot write to /usr/local/bin; skipping global launcher installation."
+    echo "appimagetool not found; skipping AppImage (optional)."
+    echo "  To enable it, install appimagetool and re-run ./build.sh."
 fi
 
 echo ""
 echo "=== Build complete ==="
-echo "PyInstaller binary: /tmp/pyinstaller_dist/mcsd"
-echo "Desktop entry: $HOME/.local/share/applications/mcsd.desktop"
-echo "Data directory: $MCSD_HOME"
-echo "Model: $MCSD_HOME/models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-echo "Runtime: $MCSD_HOME/runtime/llama-server"
+echo "Outputs are in: $DIST_DIR"
+ls -la "$DIST_DIR"

@@ -56,8 +56,9 @@ class PracticeSession:
             if command in {"q", "quit", "exit"}:
                 break
         self.console.print(
-            f"\n[bold]Practice summary:[/bold] {score}/{attempted} attempts matched "
-            "or were accepted. Practice feedback is not a formal grade."
+            f"\n[bold]Practice summary:[/bold] {score}/{attempted} attempts passed "
+            "(skipped or unverifiable attempts count as not passed). "
+            "Practice feedback is not a formal grade."
         )
 
     def _ask_int(self, prompt: str, minimum: int, maximum: int) -> int | None:
@@ -127,7 +128,7 @@ class PracticeSession:
             attempt, question.get("answer", ""), input_data=input_data
         )
         self._show_feedback(feedback)
-        reveal = self.console.input("Show the official answer now? [y/N]: ").strip().lower()
+        reveal = self.console.input("Show the official answer now? (y/N): ").strip().lower()
         if reveal == "y":
             self._reveal(question)
         return feedback.passed
@@ -135,12 +136,16 @@ class PracticeSession:
     def _arm_attempt(self, question: dict[str, Any]) -> bool:
         self.console.print(
             "\nEnter your ARM attempt, finishing with a line containing [cyan]END[/cyan]. "
-            "Static review only; no physical ARM execution is claimed."
+            "Type an empty line instead to run the official lab program first and see the "
+            "final state to compare against. Static review only; no physical ARM execution."
         )
         lines: list[str] = []
         while True:
             line = self.console.input("... ")
             if line.strip().upper() == "END":
+                break
+            if not line.strip() and not lines:
+                # Empty first line: show the official final state instead.
                 break
             if line.strip().lower() in {"hint", "answer", "skip", "quit"}:
                 if line.strip().lower() == "hint":
@@ -156,12 +161,49 @@ class PracticeSession:
                     return False
                 raise KeyboardInterrupt
             lines.append(line)
-        feedback = self.evaluator.evaluate_arm("\n".join(lines))
+        if not "\n".join(lines).strip():
+            # A blank attempt asks for the official program's static simulation
+            # so the student can see the final state before answering.
+            self._show_arm_reference(question)
+            return False
+        feedback = self.evaluator.evaluate_arm(
+            "\n".join(lines), official=question.get("answer", "")
+        )
         self._show_feedback(feedback)
-        reveal = self.console.input("Show the official answer now? [y/N]: ").strip().lower()
+        reveal = self.console.input("Show the official answer now? (y/N): ").strip().lower()
         if reveal == "y":
             self._reveal(question)
         return feedback.passed
+
+    def _show_arm_reference(self, question: dict[str, Any]) -> None:
+        official = question.get("answer", "")
+        if not official.strip():
+            self.console.print("[yellow]No official ARM answer is stored.[/yellow]")
+            return
+        simulation = self.evaluator.arm.simulate(official)
+        if not simulation.trace:
+            self.console.print("[yellow]The static simulator produced no trace for the official program.[/yellow]")
+            return
+        self.console.print(
+            "[bold]Official program: static simulation (no physical ARM execution)[/bold]"
+        )
+        self.formatter.code(official, "arm")
+        written: list[str] = []
+        for step in simulation.trace:
+            for reg in step.get("after", {}):
+                if reg.startswith("R") and reg.isalnum() and reg not in written:
+                    written.append(reg)
+        if written:
+            self.console.print("Final registers written by the official program:")
+            for reg in sorted(written, key=lambda item: int(item[1:])):
+                value = simulation.registers.get(reg, 0) & 0xFFFFFFFF
+                self.console.print(f"  {reg} = 0x{value:08X}  ({value})")
+        for address, value in sorted(simulation.memory.items()):
+            self.console.print(f"  memory[0x{address:08X}] = 0x{value & 0xFFFFFFFF:08X}")
+        self.console.print(
+            "[dim]Now re-enter /practice and write your own program that produces "
+            "the same final state.[/dim]"
+        )
 
     def _theory_attempt(self, question: dict[str, Any]) -> bool:
         attempt = self.console.input(
@@ -177,7 +219,7 @@ class PracticeSession:
             return False
         feedback = self.evaluator.evaluate_theory(attempt, question.get("answer", ""))
         self._show_feedback(feedback)
-        reveal = self.console.input("Show the official answer now? [y/N]: ").strip().lower()
+        reveal = self.console.input("Show the official answer now? (y/N): ").strip().lower()
         if reveal == "y":
             self._reveal(question)
         return feedback.passed

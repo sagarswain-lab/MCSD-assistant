@@ -1,6 +1,7 @@
 """Full-text retrieval with exact-question-first semantics."""
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
 from typing import Any
@@ -13,6 +14,15 @@ COMMAND_WORDS = {
     "retrieve", "find", "get", "what", "how", "why", "with", "from", "using",
     "question", "answer", "lab", "python", "program", "code", "the", "and",
     "for", "about", "does", "this", "that", "are", "can", "you", "me",
+    "is", "was", "were", "be", "been", "being", "of", "to", "in", "on", "by",
+    "as", "or", "at", "it", "if", "do", "did", "its", "their", "there", "here",
+    "then", "than", "so", "such", "not", "no", "yes", "i", "we", "my", "our",
+    "your", "they", "them", "he", "she", "his", "her", "will", "would", "could",
+    "should", "may", "might", "must", "have", "has", "had", "into", "over",
+    "under", "after", "before", "between", "during", "without", "within",
+    "also", "just", "only", "more", "most", "some", "any", "each", "every",
+    "other", "another", "same", "own", "both", "all", "very", "too", "out",
+    "up", "down", "off", "again", "further", "once", "example", "examples",
 }
 SECTION_LABELS = {
     "objectives": "Objectives",
@@ -64,9 +74,72 @@ def fts_tokens(query: str) -> list[str]:
         lowered = word.lower()
         if lowered in COMMAND_WORDS or lowered in seen:
             continue
+        if len(lowered) < 2:
+            continue
         seen.add(lowered)
         result.append(word)
     return result[:16]
+
+
+def _singular(word: str) -> str:
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _word_set(text: str) -> set[str]:
+    return {word.lower() for word in re.findall(r"[A-Za-z0-9_+#]+", text)}
+
+
+def _token_matches(token: str, words: set[str]) -> bool:
+    """Loose word match: handles plurals and simple prefix variants."""
+    lowered = token.lower()
+    if lowered in words:
+        return True
+    singular = _singular(lowered)
+    if singular in words:
+        return True
+    if len(lowered) < 4:
+        return False
+    for word in words:
+        if len(word) < 4:
+            continue
+        if word.startswith(lowered) or lowered.startswith(word):
+            return True
+    return False
+
+
+def _token_matches_answer(token: str, words: set[str]) -> bool:
+    """Answer text is noisy; require a direct or singular word match only."""
+    lowered = token.lower()
+    return lowered in words or _singular(lowered) in words
+
+
+def required_matches(tokens: list[str]) -> int:
+    """How many informative query tokens a candidate must contain to count."""
+    total = len(tokens)
+    if total == 0:
+        return 1
+    if total <= 2:
+        return total
+    return max(2, math.ceil(total * 0.6))
+
+
+def matched_token_count(query: str, text: str) -> tuple[int, int]:
+    tokens = fts_tokens(query)
+    if not tokens:
+        return 0, 0
+    words = _word_set(text)
+    matched = sum(1 for token in tokens if _token_matches(token, words))
+    return matched, len(tokens)
+
+
+def is_relevant(query: str, text: str) -> bool:
+    tokens = fts_tokens(query)
+    if not tokens or not text.strip():
+        return False
+    matched, _ = matched_token_count(query, text)
+    return matched >= required_matches(tokens)
 
 
 class SearchEngine:
@@ -115,34 +188,35 @@ class SearchEngine:
     def search_questions(self, query: str, lab: int | None = None,
                          limit: int = 5, language: str | None = None) -> list[dict[str, Any]]:
         tokens = fts_tokens(query)
+        if not tokens:
+            return []
         results: list[dict[str, Any]] = []
-        if tokens:
-            fts = " OR ".join(f'"{t}"' for t in tokens)
-            clauses = ["questions_fts MATCH ?"]
-            args: list[Any] = [fts]
-            if lab is not None:
-                clauses.append("q.lab_number = ?")
-                args.append(lab)
-            if language:
-                clauses.append("q.language = ?")
-                args.append(language)
-            sql = (
-                "SELECT q.*, bm25(questions_fts, 5.0, 1.0, 2.0) AS rank "
-                "FROM questions_fts JOIN questions q ON q.id = questions_fts.rowid "
-                "WHERE " + " AND ".join(clauses) +
-                " ORDER BY rank LIMIT ?"
-            )
-            args.append(limit * 3)
-            try:
-                with self.db.connection() as conn:
-                    rows = conn.execute(sql, args).fetchall()
-                results = [self.db._decode_question(dict(r)) for r in rows]
-            except sqlite3.Error:
-                results = []
+        fts = " OR ".join(f'"{t}"' for t in tokens)
+        clauses = ["questions_fts MATCH ?"]
+        args: list[Any] = [fts]
+        if lab is not None:
+            clauses.append("q.lab_number = ?")
+            args.append(lab)
+        if language:
+            clauses.append("q.language = ?")
+            args.append(language)
+        sql = (
+            "SELECT q.*, bm25(questions_fts, 5.0, 1.0, 2.0) AS rank "
+            "FROM questions_fts JOIN questions q ON q.id = questions_fts.rowid "
+            "WHERE " + " AND ".join(clauses) +
+            " ORDER BY rank LIMIT ?"
+        )
+        args.append(max(limit * 8, 40))
+        try:
+            with self.db.connection() as conn:
+                rows = conn.execute(sql, args).fetchall()
+            results = [self.db._decode_question(dict(r)) for r in rows]
+        except sqlite3.Error:
+            results = []
         if not results:
             # LIKE fallback is deliberately simple and robust for punctuation
             # and for SQLite builds without FTS5.
-            like = "%" + query + "%"
+            like = "%" + query.strip() + "%"
             clauses = ["(prompt LIKE ? OR answer LIKE ? OR topics LIKE ?)"]
             args = [like, like, like]
             if lab is not None:
@@ -154,30 +228,61 @@ class SearchEngine:
             with self.db.connection() as conn:
                 rows = conn.execute(
                     "SELECT * FROM questions WHERE " + " AND ".join(clauses) +
-                    " ORDER BY id LIMIT ?", args + [limit]
+                    " ORDER BY id LIMIT ?", args + [max(limit * 8, 40)]
                 ).fetchall()
             results = [self.db._decode_question(dict(r)) for r in rows]
-        results = self._rerank(query, results)[:limit]
-        return results
+        results = [q for q in self._rerank(query, results) if self._is_relevant_question(query, q)]
+        return results[:limit]
 
-    def _rerank(self, query: str, questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    @staticmethod
+    def _is_relevant_question(query: str, question: dict[str, Any]) -> bool:
+        text = " ".join(
+            str(question.get(key, "") or "")
+            for key in ("prompt", "topics", "question_label")
+        )
+        if is_relevant(query, text):
+            return True
+        # Answers are often in a different vocabulary from the question
+        # (e.g. "register" in the prompt, "CPU storage" in the answer).  Allow
+        # a direct (non-fuzzy) overlap with the answer to count as well.
+        tokens = fts_tokens(query)
+        if not tokens:
+            return False
+        answer_words = _word_set(str(question.get("answer") or ""))
+        matched = sum(1 for token in tokens if _token_matches_answer(token, answer_words))
+        return matched >= required_matches(tokens)
+
+    @staticmethod
+    def _question_score(query: str, question: dict[str, Any]) -> float:
+        prompt = normalize_text(question.get("prompt", ""))
+        topics = normalize_text(question.get("topics", ""))
         q_norm = normalize_text(query)
         q_words = set(re.findall(r"\w+", q_norm))
+        text = " ".join(
+            str(question.get(key, "") or "")
+            for key in ("prompt", "topics", "question_label")
+        )
+        matched, total = matched_token_count(query, text)
+        value = 0.0
+        if q_norm and q_norm in prompt:
+            value += 10
+        value += (matched / total * 8) if total else 0.0
+        value += len(q_words & set(prompt.split())) * 0.4
+        value += len(q_words & set(topics.split())) * 0.2
+        if question.get("language") == "arm" and "arm" in q_words:
+            value += 1
+        # Direct word overlap with the official answer is a weak tie-breaker;
+        # it never pulls in an otherwise unrelated question because the
+        # relevance filter runs before ranking.
+        answer_words = _word_set(str(question.get("answer") or ""))
+        value += len(q_words & answer_words) * 0.15
+        return value
 
-        def score(question: dict[str, Any]) -> tuple[float, int]:
-            prompt = normalize_text(question.get("prompt", ""))
-            topics = normalize_text(question.get("topics", ""))
-            value = 0.0
-            if q_norm and q_norm in prompt:
-                value += 10
-            overlap = len(q_words & set(prompt.split()))
-            value += overlap * 0.4
-            value += len(q_words & set(topics.split())) * 0.2
-            if question.get("language") == "arm" and "arm" in q_words:
-                value += 1
-            return (-value, int(question.get("id", 0)))
-
-        return sorted(questions, key=score)
+    def _rerank(self, query: str, questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # Stable sort keeps the FTS/BM25 order as a tie-breaker.
+        indexed = list(enumerate(questions))
+        indexed.sort(key=lambda pair: (-self._question_score(query, pair[1]), pair[0]))
+        return [question for _, question in indexed]
 
     def search_blocks(self, query: str, lab: int | None = None,
                       limit: int = 3) -> list[dict[str, Any]]:
@@ -197,13 +302,14 @@ class SearchEngine:
             sql += "AND d.lab_number = ? "
             args.append(lab)
         sql += "ORDER BY rank LIMIT ?"
-        args.append(limit)
+        args.append(max(limit * 8, 25))
         try:
             with self.db.connection() as conn:
                 rows = conn.execute(sql, args).fetchall()
-            return [dict(r) for r in rows]
+            blocks = [dict(r) for r in rows]
         except sqlite3.Error:
             return []
+        return [block for block in blocks if is_relevant(query, block.get("text", ""))][:limit]
 
     def context(self, query: str, max_chars: int = 7000) -> tuple[str, list[dict[str, Any]]]:
         """Build compact, source-labelled context for the local model."""

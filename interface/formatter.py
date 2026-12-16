@@ -242,12 +242,19 @@ class Formatter:
                 "immediate/loaded 32-bit inputs; the destination registers receive the result."
             )
         self.console.print("\n[bold]6. Memory changes[/bold]")
-        if simulation and simulation.memory:
+        if simulation and simulation.trace and simulation.memory:
             self._memory_table(simulation)
+            self.console.print(
+                "[dim]Memory words defined or updated by the static simulator.[/dim]"
+            )
+        elif simulation and simulation.trace:
+            self.console.print(
+                "No memory locations were defined or written in this simulation. "
+                "This program uses register/data-processing instructions only."
+            )
         else:
             self.console.print(
-                "The load/store programs store results in the RESULT words. "
-                "No memory was changed by a real emulator in this session."
+                "No simulated memory changes are available in this session."
             )
         self.console.print("\n[bold]7. Expected result[/bold]")
         if simulation:
@@ -284,12 +291,23 @@ class Formatter:
 
     def _expected_results(self, simulation: SimulationResult) -> None:
         labels_by_address = {v: k for k, v in simulation.labels.items()}
+        written_registers: list[str] = []
+        for step in simulation.trace:
+            for reg in step.get("after", {}):
+                if re.fullmatch(r"R\d+", reg) and reg not in written_registers:
+                    written_registers.append(reg)
+        if written_registers:
+            self.console.print("Final register values written by the program:")
+            for reg in sorted(written_registers, key=lambda item: int(item[1:])):
+                value = simulation.registers.get(reg, 0) & 0xFFFFFFFF
+                self.console.print(f"  {reg} = 0x{value:08X}  ({value})")
         if simulation.memory:
-            self.console.print("Result memory words:")
+            self.console.print("Memory words:")
             for address, value in sorted(simulation.memory.items()):
                 name = labels_by_address.get(address, "")
-                if name or address not in simulation.labels.values():
-                    self.console.print(f"  {name or hex(address)} = 0x{value & 0xFFFFFFFF:08X}")
+                self.console.print(f"  {name or hex(address)} = 0x{value & 0xFFFFFFFF:08X}")
+        if not written_registers and not simulation.memory:
+            self.console.print("No register or memory values were changed by the simulated program.")
         if simulation.self_loop:
             self.console.print(
                 "[dim]The program ended in its STOP/B self-loop, as expected for these lab programs.[/dim]"

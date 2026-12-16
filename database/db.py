@@ -247,16 +247,23 @@ class Database:
         number_text = re.sub(
             r"(?i)^\s*(?:question\s*)?(?:post\s*lab|pre\s*lab)?\s*",
             "", str(number),
+            count=1,
         ).strip(" .#:-")
         if not number_text:
             return None
         variants = _number_variants(number_text)
+        # question_key is "<section-slug>-<number>"; allow lookup by the
+        # number or by the full key (e.g. "post-lab-2") regardless of case.
+        key_variants = list(variants)
+        lower = number_text.lower()
+        if re.fullmatch(r"(?:pre-lab|post-lab|objectives|document)-[a-z0-9-]+", lower):
+            key_variants.append(lower)
         number_clause = " OR ".join(
             ["question_number = ? COLLATE NOCASE"] * len(variants)
-            + ["question_key = ? COLLATE NOCASE"] * len(variants)
+            + ["question_key = ? COLLATE NOCASE"] * len(key_variants)
         )
         section_filter = ""
-        args: list[Any] = [int(lab_number), *variants, *variants]
+        args: list[Any] = [int(lab_number), *variants, *key_variants]
         if section:
             section_filter = " AND section = ? COLLATE NOCASE"
             args.append(section)
@@ -332,12 +339,21 @@ def _number_variants(text: str) -> list[str]:
     """
     text = text.strip()
     variants = [text]
-    if text.upper() in ROMAN_NUMERALS:
-        variants.append(ROMAN_NUMERALS[text.upper()])
-    elif text.isdigit() and int(text) <= 10:
+    # _question_candidate stores the raw label tail, which can still carry a
+    # trailing period or marker (e.g. "1." from "QUESTION 1.").  Normalise so
+    # lookups by "1" always match stored "1.".
+    cleaned = text.strip(" .#:-")
+    if cleaned and cleaned not in variants:
+        variants.append(cleaned)
+    base = cleaned or text
+    if base.upper() in ROMAN_NUMERALS:
+        arabic = ROMAN_NUMERALS[base.upper()]
+        if arabic not in variants:
+            variants.append(arabic)
+    elif base.isdigit() and int(base) <= 10:
         # Add the Roman numeral form for Arabic input.
         for roman, arabic in ROMAN_NUMERALS.items():
-            if arabic == text and roman.isupper():
+            if arabic == base and roman.isupper() and roman not in variants:
                 variants.append(roman)
     return variants
 

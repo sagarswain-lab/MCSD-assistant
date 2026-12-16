@@ -311,8 +311,7 @@ def _question_candidate(block: Block) -> dict[str, Any] | None:
     number_part = re.sub(
         r"(?i)^(?:post\s*lab|pre\s*lab)\s*", "", label_tail
     ).strip(" .#:-")
-    if not number_part:
-        number_part = str(len(prompt.split()) or "?")
+    number_part = number_part or str(len(prompt.split()) or "?")
     return {
         "label": label_line,
         "label_tail": label_tail,
@@ -354,6 +353,36 @@ def _is_theory_answer(text: str) -> bool:
         return False
     # Short prose answers are theory; long code-like blocks are not.
     return not re.search(r"[;{}]", text)
+
+
+_OUTPUT_LABEL_RE = re.compile(
+    r"^\s*(?:expected\s+(?:output|result)|sample\s+output|program\s+output|output)"
+    r"\s*[:\-]?\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _split_expected_output(blocks: list[Block]) -> tuple[list[Block], str]:
+    """Split a trailing "Expected Output" section off an answer segment.
+
+    Returns ``(remaining_blocks, expected_output_text)``.  Documents without
+    an explicit output label are returned unchanged.
+    """
+    for index, block in enumerate(blocks):
+        if block.kind != "paragraph":
+            continue
+        match = _OUTPUT_LABEL_RE.match(block.text)
+        if not match:
+            continue
+        parts: list[str] = []
+        inline = match.group(1).strip()
+        if inline:
+            parts.append(inline)
+        for following in blocks[index + 1:]:
+            if following.text.strip():
+                parts.append(following.text.strip())
+        return blocks[:index], "\n".join(parts).strip()
+    return blocks, ""
 
 
 def _clean_answer_text(paragraphs: Iterable[str]) -> str:
@@ -436,8 +465,9 @@ def parse_questions(blocks: list[Block], lab_number: int | None,
                 break
         answer_text = ""
         answer_kind = "theory"
+        expected_output = ""
         if answer_marker is not None:
-            after = segment[answer_marker + 1:]
+            after, expected_output = _split_expected_output(segment[answer_marker + 1:])
             code_block = next((b for b in after if b.kind == "table" and b.text.strip()), None)
             if code_block is not None and _looks_like_code(code_block.text):
                 answer_text = code_block.text.strip()
@@ -452,8 +482,9 @@ def parse_questions(blocks: list[Block], lab_number: int | None,
         else:
             # A few generated documents put the answer code table directly
             # after the question, without an "Answer" label.
+            content_blocks, expected_output = _split_expected_output(segment)
             first_table = next(
-                (b for b in segment if b.kind == "table" and b.text.strip()), None
+                (b for b in content_blocks if b.kind == "table" and b.text.strip()), None
             )
             if first_table is not None and _looks_like_code(first_table.text):
                 answer_text = first_table.text.strip()
@@ -481,6 +512,26 @@ def parse_questions(blocks: list[Block], lab_number: int | None,
             key = f"{key}-{suffix}"
         used_keys.add(key)
         prompt = candidate["prompt"].strip()
+        # Keep sub-questions ((a), (b), SUBQUESTION ..., "i.") that follow the
+        # main prompt in the same segment: they are part of the question, not
+        # the answer.
+        sub_blocks: list[str] = []
+        for block in segment:
+            block_text = block.text.strip()
+            if not block_text:
+                continue
+            if block.kind == "table":
+                first_line = block_text.split("\n", 1)[0]
+                if re.match(r"^\s*SUB\s*QUESTION\b", first_line, re.I):
+                    sub_blocks.append(block_text)
+            elif block.kind == "paragraph" and re.match(
+                r"^\s*(?:SUB\s*QUESTION\b|\((?:[a-z]|[ivx]+|\d+)\)|"
+                r"(?:[a-z]|[ivx]+|\d+)[.)])\s+\S",
+                block_text, re.I,
+            ):
+                sub_blocks.append(block_text)
+        if sub_blocks:
+            prompt = prompt + "\n" + "\n".join(sub_blocks)
         questions.append({
             "lab_number": lab_number,
             "section": section,
@@ -493,7 +544,7 @@ def parse_questions(blocks: list[Block], lab_number: int | None,
             "prompt": prompt,
             "answer": answer_text,
             "answer_kind": answer_kind,
-            "expected_output": "",
+            "expected_output": expected_output,
             "objective": _objective(lab_number, language, qtype),
             "topics": _topics(prompt, title),
             "source_location": f"{filename} > block {candidate['block_index']}",

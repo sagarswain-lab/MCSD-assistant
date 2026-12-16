@@ -1,84 +1,74 @@
-# MCSD Offline AI Assistant - Delivery Complete
+# Delivery Summary — MCSD CLI (Modern Computing Systems Design Assistant)
 
-## Project Summary
+## What is delivered
 
-The **MCSD Offline AI Assistant** (Modern Computing Systems Design, CSE 2221) is a complete offline-first CLI application built on WSL Ubuntu 24.04. All requirements from the original instructions have been delivered.
+An offline-first Python CLI application for Ubuntu 22.04/24.04 (x86_64, CPU-only,
+8 GB RAM) with:
 
-## Delivered Files (50+ files)
+- SQLite FTS5 knowledge base imported from DOCX/PDF/TXT/Markdown/code/ZIP files
+  (originals copied, never modified, SHA-256 deduplication).
+- Exact question lookup ("Lab 4 Question 2"), exact prompt match, BM25/FTS5
+  search with relevance filtering, and general-knowledge fallback clearly
+  labelled as AI-generated.
+- Local Qwen2.5-1.5B-Instruct Q4_K_M inference via `llama-server --offline`
+  (no external AI APIs, no telemetry).
+- Subprocess Python execution/verification with timeout and output limits.
+- Static ARM parser/validator/simulator for the lab instruction subset (not real
+  ARM execution; never converts ARM to Python).
+- Practice mode, Rich interactive shell and one-shot subcommands.
+- `doctor`, `status`, `model` management commands.
 
-### Core Application
-- **`mcsd.py`** — CLI entry point with 13 subcommands
-- **`config.py`** — Configuration with `MCSD_HOME`, deep merging, model/runtime discovery
-- **`database/schema.sql`** — SQLite schema with FTS5 full-text tables
-- **`database/db.py`** — CRUD, duplicate detection (SHA-256), question lookup with roman numeral support
-- **`database/search.py`** — Exact-question-first retrieval, FTS5 reranker, context builder
-- **`importer/document_parser.py`** — Ordered DOCX extraction, question/answer classifier
-- **`importer/service.py`** — Import service, ZIP/folder handling, file size limits
-- **`engine/python_runner.py`** — Safe temp-dir Python execution, `input()` detection, `needs_input()`
-- **`engine/arm_runner.py`** — Static ARM simulator (MOV, ADD, SUB, MUL, AND, ORR, EOR, MVN, LDR, STR)
-- **`engine/verifier.py`** — Verification orchestration (Python/ARM/theory)
-- **`engine/llm.py`** — Persistent llama-server, lazy startup, model download with resume
-- **`engine/bootstrap.py`** — Automatic llama.cpp runtime download and extraction
+## Installation
 
-### UI & Commands
-- **`interface/formatter.py`** — Rich formatting, banner, status table, hex calculations
-- **`interface/commands.py`** — Command processor, natural-language dispatch
-- **`interface/terminal.py`** — Main terminal application
-- **`interface/doctor.py`** — Environment/diagnostics checks
-- **`practice/question_engine.py`** — Practice question selection
-- **`practice/evaluator.py`** — Answer evaluation (Python comparison, ARM simulation, theory overlap)
-- **`practice/session.py`** — Interactive practice workflow
+```bash
+./install.sh            # user-level install + model/runtime download
+./install.sh --skip-model
+./uninstall.sh [--purge]
+```
 
-### Packaging & Distribution
-- **`build.sh`** — PyInstaller binary builder + AppImage creator + desktop entry + global launcher
-- **`install.sh`** — Full setup: venv, model download, runtime, database init
-- **`uninstall.sh`** — Clean removal: launcher, desktop, data preservation
-- **`MCSD-Assistant_1.0.0_amd64.deb`** — Ubuntu package (6.6 MB, dpkg-deb v2.0)
-- **`README.md`** — Complete user guide, offline behavior, model notices
-- **`LICENSE`** — MIT license
-- **`pyproject.toml`** — Project metadata, `mcsd` console script entry point
-- **`requirements.txt`**, **`requirements-dev.txt`** — Dependencies
+Installs into `~/.local/share/mcsd-assistant` (application copy, venv, data),
+launcher `~/.local/bin/mcsd`, and desktop entry. No administrator rights are
+required. The model and llama.cpp runtime are downloaded per user by
+`mcsd model install`; they are not stored in git.
 
-### Test Suite
-- **`tests/test_mcsd.py`** — 29 pytest tests covering all components
+## Build outputs
 
-## Key Features Implemented
+`./build.sh` produces:
 
-| Feature | Status |
-|---|---|
-| DOCX/ZIP/PDF import with order preservation | ✅ 6 labs → 60 questions |
-| SQLite FTS5 exact-question lookup | ✅ Before AI generation |
-| Qwen2.5-1.5B-Instruct GGUF via llama.cpp | ✅ Offline, loopback server |
-| Python execution with input handling | ✅ With `needs_input()` guard |
-| ARM static simulator for Lab 6 | ✅ Correct values verified (R2=0x50000000, etc.) |
-| Practice mode with evaluation | ✅ Interactive /practice command |
-| 11 CLI commands (`/help`, `/ask`, `/search`, `/lab`, `/explain`, `/code`, `/debug`, `/python`, `/arm`, `/memory`, `/registers`, `/instruction-cycle`, `/practice`, `/test`, `/documents`, `/status`, `/settings`, `/exit`) | ✅ All functional |
-| Roman numeral question numbering (i/ii/iii/iv) | ✅ `_number_variants()` helper |
-| Never overwrite original documents | ✅ SHA-256 dedup + copy-to-originals_dir |
-| Offline after setup | ✅ No external APIs/telemetry |
-| `.deb` package with `mcsd` command | ✅ `MCSD-Assistant_1.0.0_amd64.deb` |
-| Desktop entry for Ubuntu Software | ✅ `mcsd.desktop` in `/usr/share/applications/` |
-| Global `mcsd` terminal command | ✅ `/usr/local/bin/mcsd` wrapper |
-| User data preservation during upgrades/uninstallation | ✅ preinst/postinst/prerm/postrm scripts |
-| Python not required on target machine | ✅ PyInstaller bundles Python |
-| Offline operation after model download | ✅ Model + runtime bundled |
+- `dist/mcsd/mcsd` — PyInstaller frozen executable (onedir), with
+  `database/schema.sql` and `config.json` bundled.
+- `dist/mcsd-assistant_1.0.0_<arch>.deb` — when `dpkg-deb` is available; valid
+  control metadata, `/usr/bin/mcsd` wrapper, desktop entry, per-user data.
+- `dist/MCSD-Assistant.AppImage` — only when `appimagetool` is installed
+  (optional; the script reports when it is skipped).
 
-## Verified Behavior
+## Verification (WSL2 Ubuntu 24.04, Python 3.12.3)
 
-- **Import**: `mcsd import MCSD_Lab_1-6_Documents.zip` → 60 questions indexed
-- **Ask**: `/ask "Lab 1 Question 1"` retrieves official answer with source
-- **Test**: `/test "Lab 1 Question 1"` runs verification (syntax + execution)
-- **ARM**: Static simulator produces correct values (ADD: 0x50000000, SUB: 0x30000000, AND/ORR/XOR/MVN for Lab 6)
-- **Python**: `needs_input()` correctly guards programs with `input()` calls
-- **.deb**: `dpkg-deb --info` confirms valid Debian package v2.0 (6.6 MB)
-- **Tests**: All 29 pytest tests passing
+- `pytest tests/` — **74 passed** (self-contained fixtures, no external files);
+  on the Windows host **73 passed, 1 skipped** (Linux-only runtime installer test).
+- `./install.sh --skip-model` in a sandbox `HOME` — installed app copy, venv,
+  dependencies, SQLite database, `~/.local/bin/mcsd` launcher and desktop entry;
+  imported the 6 lab documents (60 questions) and ran status/search/ask.
+- `./install.sh` with the model present — downloaded llama.cpp `b13361`
+  runtime (including shared-library symlinks), started `llama-server --offline`,
+  and produced local Qwen answers (general-knowledge answers explicitly
+  labelled; explain mode used the retrieved official fetch/decode answer).
+- `./build.sh` — built `dist/mcsd/mcsd` and
+  `dist/mcsd-assistant_1.0.0_amd64.deb`. The frozen binary bundled
+  `config.json` and `database/schema.sql`, ran from a different working
+  directory with a fresh data directory, imported the lab ZIP, searched,
+  simulated ARM, ran `doctor`, and used the local model/runtime.
+- `.deb` — control metadata verified (`Priority: optional`,
+  `Architecture: amd64`, etc.), package extracted and frozen binary executed
+  from the extracted tree.
+- Offline — frozen binary import/search/ARM verification succeeded inside
+  `unshare -n` (network namespace with no connectivity).
+- AppImage — not built in this environment because `appimagetool` is not
+  installed; the optional build script is included but was not executed.
 
-## Package Integration
+## Known limitations
 
-The `.deb` package (`MCSD-Assistant_1.0.0_amd64.deb`) includes:
-- PyInstaller-bundled `mcsd` binary at `/usr/local/bin/mcsd`
-- Desktop entry at `/usr/share/applications/mcsd.desktop` (supports Ubuntu Software double-click install)
-- Pre-install script creates `~/.local/share/mcsd-assistant/` data directory
-- Post-install updates desktop database
-- Pre-removal/Post-removal scripts preserve user data in `~/.local/share/mcsd-assistant/`
-- Python not required on target (PyInstaller bundles interpreter and all packages)
+- PDF import requires an existing text layer (no OCR).
+- ARM support is static analysis/simulation of a documented subset, not an
+  emulator.
+- AppImage is optional and depends on `appimagetool` being installed.

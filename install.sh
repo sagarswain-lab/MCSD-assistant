@@ -1,74 +1,220 @@
-#!/bin/bash
-set -e
-# Install script for MCSD CLI on WSL Ubuntu 24.04
-# Sets up the virtual environment, model, and runtime.
+#!/usr/bin/env bash
+# User-level installer for the MCSD Offline AI Assistant (Ubuntu 22.04/24.04).
+#
+# Installs into ~/.local/share/mcsd-assistant (application copy + venv + data),
+# creates the `mcsd` launcher in ~/.local/bin, adds a desktop entry and sets up
+# the local Qwen model and llama.cpp CPU runtime.  No administrator rights are
+# needed.
+set -euo pipefail
 
-echo "=== MCSD Installer ==="
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
 
-cd "/mnt/c/Users/sagar/OneDrive/Documents/Default Project/MCSD-CLI"
+SKIP_MODEL=0
+for arg in "$@"; do
+    case "$arg" in
+        --skip-model) SKIP_MODEL=1 ;;
+        -h|--help)
+            echo "Usage: ./install.sh [--skip-model]"
+            echo "  --skip-model   Install the app only; run 'mcsd model install' later."
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg (try --help)" >&2
+            exit 2
+            ;;
+    esac
+done
 
-# Create virtual environment if it doesn't exist
-if [ ! -d .venv ]; then
-    python3 -m venv .venv
+echo "=========================================="
+echo "  MCSD Offline AI Assistant - Installer"
+echo "=========================================="
+
+# ---------------------------------------------------------------------------
+# 1. Platform checks
+# ---------------------------------------------------------------------------
+if [ "$(uname -s)" != "Linux" ]; then
+    echo "ERROR: This installer supports Linux (Ubuntu 22.04/24.04) only." >&2
+    exit 1
 fi
-. .venv/bin/activate
+if [ -r /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    echo "System: ${PRETTY_NAME:-Linux}"
+    case "${VERSION_ID:-}" in
+        22.04|24.04) ;;
+        *) echo "Note: tested on Ubuntu 22.04 and 24.04; continuing on ${PRETTY_NAME:-this system}." ;;
+    esac
+fi
 
-# Upgrade pip and install requirements
-pip install --upgrade pip
-pip install -r requirements-dev.txt
+PYTHON="${PYTHON:-python3}"
+if ! command -v "$PYTHON" >/dev/null 2>&1; then
+    echo "ERROR: python3 is required for installation (sudo apt install python3 python3-venv)." >&2
+    exit 1
+fi
+if ! "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)'; then
+    echo "ERROR: Python 3.9 or newer is required (found: $("$PYTHON" --version 2>&1))." >&2
+    exit 1
+fi
+echo "Python: $("$PYTHON" --version 2>&1)"
 
-# Create data directory structure
+# ---------------------------------------------------------------------------
+# 2. Data directory layout (user data is preserved across upgrades)
+# ---------------------------------------------------------------------------
 MCSD_HOME="${MCSD_HOME:-$HOME/.local/share/mcsd-assistant}"
-mkdir -p "$MCSD_HOME" "$MCSD_HOME/models" "$MCSD_HOME/database" "$MCSD_HOME/knowledge" "$MCSD_HOME/runtime" "$MCSD_HOME/logs" "$MCSD_HOME/originals" "$MCSD_HOME/exports"
-
-# Download Qwen model if not present
-MODEL_PATH="$MCSD_HOME/models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-if [ ! -f "$MODEL_PATH" ]; then
-    echo "Downloading Qwen2.5-1.5B-Instruct Q4_K_M model..."
-    MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-    curl -L --fail --retry 3 -C - -o "$MODEL_PATH.part" "$MODEL_URL" 2>&1 || {
-        echo "Model download failed. Please download manually: $MODEL_URL"
-        exit 1
-    }
-    mv "$MODEL_PATH.part" "$MODEL_PATH"
-    echo "Model installed to $MODEL_PATH"
-else
-    echo "Model already present at $MODEL_PATH"
-fi
-
-# Download llama.cpp runtime if not present
-RUNTIME_DIR="$MCSD_HOME/runtime"
-if [ ! -f "$RUNTIME_DIR/llama-server" ]; then
-    echo "Downloading llama.cpp runtime..."
-    curl -L --fail --retry 3 -o /tmp/llama-b13361.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-x64.tar.gz" 2>&1 || {
-        echo "Runtime download failed"
-        exit 1
-    }
-    mkdir -p "$RUNTIME_DIR"
-    tar xzf /tmp/llama-b13361.tar.gz -C "$RUNTIME_DIR"
-    chmod +x "$RUNTIME_DIR/llama-server"
-    chmod +x "$RUNTIME_DIR/llama-cli"
-    echo "llama.cpp runtime installed."
-fi
-
-# Copy the original DOCX files if not present
-ORIG_DIR="$MCSD_HOME/originals"
-ZIP_SOURCE="/mnt/c/Users/sagar/.deepai-code/scratch/MCSD_Lab_1-6_Documents.zip"
-if [ ! -f "$ORIG_DIR/MCSD_Lab_1-6_Documents.zip" ]; then
-    mkdir -p "$ORIG_DIR"
-    cp "$ZIP_SOURCE" "$ORIG_DIR/MCSD_Lab_1-6_Documents.zip"
-    echo "Original documents copied to $ORIG_DIR"
-fi
-
-# Initialize the database
 export MCSD_HOME
-export MCSD_CONFIG="$MCSD_HOME/config.json"
-. .venv/bin/activate
-python3 mcsd.py doctor 2>&1 | tail -10
+mkdir -p "$MCSD_HOME"/models "$MCSD_HOME"/database "$MCSD_HOME"/knowledge/originals \
+         "$MCSD_HOME"/knowledge/exports "$MCSD_HOME"/logs "$MCSD_HOME"/runtime \
+         "$MCSD_HOME"/config "$MCSD_HOME"/app
+echo "Data directory: $MCSD_HOME"
+
+# ---------------------------------------------------------------------------
+# 3. Copy the application into the data directory (so the launcher works from
+#    any directory and independently of where the repo was cloned)
+# ---------------------------------------------------------------------------
+APP_DIR="$MCSD_HOME/app"
+rm -rf "$APP_DIR/engine" "$APP_DIR/importer" "$APP_DIR/database" \
+       "$APP_DIR/interface" "$APP_DIR/practice" "$APP_DIR/licenses"
+cp "$SCRIPT_DIR/mcsd.py" "$SCRIPT_DIR/config.py" "$SCRIPT_DIR/config.json" "$APP_DIR/"
+cp "$SCRIPT_DIR/LICENSE" "$SCRIPT_DIR/THIRD_PARTY_NOTICES.md" "$APP_DIR/" 2>/dev/null || true
+for folder in engine importer database interface practice licenses; do
+    cp -R "$SCRIPT_DIR/$folder" "$APP_DIR/$folder"
+done
+find "$APP_DIR" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+echo "Application files installed to: $APP_DIR"
+
+# ---------------------------------------------------------------------------
+# 4. Python virtual environment + dependencies
+# ---------------------------------------------------------------------------
+VENV_DIR="$MCSD_HOME/venv"
+MODULES_OK="import rich, docx, pypdf"
+# If `python3 -m venv` fails because ensurepip/python3-venv is missing, fall
+# back to `--without-pip` and bootstrap pip (e.g. via get-pip.py), or finally
+# to the system Python with user-site packages.  No sudo is required.
+venv_usable() {
+    [ -x "$VENV_DIR/bin/python" ] && "$VENV_DIR/bin/python" -c "$MODULES_OK" >/dev/null 2>&1
+}
+if venv_usable; then
+    echo "Virtual environment already has the required packages: $VENV_DIR"
+    VENV_PY="$VENV_DIR/bin/python"
+else
+    rm -rf "$VENV_DIR"
+    echo "Creating virtual environment..."
+    if ! "$PYTHON" -m venv "$VENV_DIR" >/dev/null 2>&1; then
+        echo "python3-venv is not available; creating a pip-free virtual environment."
+        "$PYTHON" -m venv --without-pip "$VENV_DIR" || {
+            echo "ERROR: could not create a virtual environment." >&2
+            exit 1
+        }
+    fi
+    VENV_PY="$VENV_DIR/bin/python"
+    if ! "$VENV_PY" -m pip --version >/dev/null 2>&1; then
+        echo "Bootstrapping pip inside the virtual environment..."
+        PIP_URL="https://bootstrap.pypa.io/get-pip.py"
+        if curl -fsSL "$PIP_URL" -o "$MCSD_HOME/get-pip.py" 2>/dev/null || wget -q "$PIP_URL" -O "$MCSD_HOME/get-pip.py" 2>/dev/null; then
+            "$VENV_PY" "$MCSD_HOME/get-pip.py" --quiet >/dev/null 2>&1 || true
+            rm -f "$MCSD_HOME/get-pip.py"
+        fi
+    fi
+    if "$VENV_PY" -m pip --version >/dev/null 2>&1; then
+        "$VENV_PY" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
+        "$VENV_PY" -m pip install --quiet -r "$SCRIPT_DIR/requirements.txt" || {
+            echo "ERROR: installing Python dependencies failed (internet needed once)." >&2
+            exit 1
+        }
+    else
+        echo "pip could not be bootstrapped; installing dependencies for the current user instead."
+        rm -rf "$VENV_DIR"
+        "$PYTHON" -m pip install --user --quiet -r "$SCRIPT_DIR/requirements.txt" 2>/dev/null || \
+            "$PYTHON" -m pip install --user --break-system-packages --quiet -r "$SCRIPT_DIR/requirements.txt" || {
+                echo "ERROR: pip is not available. Install python3-pip / python3-venv and retry." >&2
+                exit 1
+            }
+        VENV_PY="$PYTHON"
+    fi
+fi
+"$VENV_PY" -c "$MODULES_OK" || {
+    echo "ERROR: required Python modules (rich, python-docx, pypdf) are not importable." >&2
+    exit 1
+}
+echo "Dependencies installed (Rich, python-docx, pypdf)."
+
+# ---------------------------------------------------------------------------
+# 5. Initialize the SQLite knowledge database
+# ---------------------------------------------------------------------------
+"$VENV_PY" "$APP_DIR/mcsd.py" reindex >/dev/null
+echo "Knowledge database ready: $MCSD_HOME/database/mcsd.sqlite3"
+
+# ---------------------------------------------------------------------------
+# 6. Install the per-user `mcsd` launcher and desktop entry
+# ---------------------------------------------------------------------------
+BIN_DIR="$HOME/.local/bin"
+mkdir -p "$BIN_DIR"
+LAUNCHER="$BIN_DIR/mcsd"
+{
+    echo '#!/usr/bin/env bash'
+    printf 'export MCSD_HOME="${MCSD_HOME:-%s}"\n' "$MCSD_HOME"
+    printf 'exec %q %q "$@"\n' "$VENV_PY" "$APP_DIR/mcsd.py"
+} > "$LAUNCHER"
+chmod +x "$LAUNCHER"
+echo "Launcher installed: $LAUNCHER"
+
+case ":$PATH:" in
+    *":$BIN_DIR:"*) ;;
+    *)
+        for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
+            [ -f "$rc" ] || continue
+            if ! grep -q 'mcsd: ensure ~/.local/bin is on PATH' "$rc" 2>/dev/null; then
+                {
+                    echo ''
+                    echo '# mcsd: ensure ~/.local/bin is on PATH'
+                    echo 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+                } >> "$rc"
+            fi
+        done
+        echo "Note: added ~/.local/bin to PATH in your shell startup file(s)."
+        echo "      Open a new terminal, or run: export PATH=\"\$HOME/.local/bin:\$PATH\""
+        ;;
+esac
+
+DESKTOP_DIR="$HOME/.local/share/applications"
+mkdir -p "$DESKTOP_DIR"
+DESKTOP_FILE="$DESKTOP_DIR/mcsd.desktop"
+{
+    echo '[Desktop Entry]'
+    echo 'Type=Application'
+    echo 'Name=MCSD Offline AI Assistant'
+    echo 'Comment=Offline-first assistant for MCSD (CSE 2221) labs'
+    printf 'Exec="%s"\n' "$LAUNCHER"
+    echo 'Icon=utilities-terminal'
+    echo 'Terminal=true'
+    echo 'Categories=Education;Science;'
+    echo 'Keywords=mcsd;python;arm;offline;assistant;'
+} > "$DESKTOP_FILE"
+chmod +x "$DESKTOP_FILE"
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
+fi
+echo "Desktop entry installed: $DESKTOP_FILE"
+
+# ---------------------------------------------------------------------------
+# 7. Local model (Qwen2.5-1.5B-Instruct Q4_K_M) and llama.cpp runtime
+# ---------------------------------------------------------------------------
+if [ "$SKIP_MODEL" -eq 0 ]; then
+    echo "Setting up the local Qwen model and llama.cpp runtime (internet needed once)..."
+    if ! "$LAUNCHER" model install; then
+        echo "WARNING: model/runtime setup did not finish (offline or download failed)."
+        echo "         The app is installed and retrieval/execution work; run 'mcsd model install' when online."
+    fi
+else
+    echo "Skipping model/runtime setup (--skip-model). Run 'mcsd model install' when online."
+fi
 
 echo ""
-echo "=== Install complete ==="
-echo "Data directory: $MCSD_HOME"
-echo "Model: $MODEL_PATH"
-echo "Runtime: $RUNTIME_DIR/llama-server"
-echo "You can now run: mcsd"
+echo "=========================================="
+echo "  Installation complete"
+echo "=========================================="
+echo "Launch from any directory with:  mcsd"
+echo "Then import lab documents:       mcsd import \"MCSD_Lab_1-6_Documents.zip\""
+echo "Check the installation:          mcsd doctor"
+echo "Data directory (preserved):      $MCSD_HOME"

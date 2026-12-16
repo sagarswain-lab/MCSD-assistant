@@ -1,44 +1,59 @@
-#!/bin/bash
-set -e
-# Uninstall script for MCSD CLI on WSL Ubuntu 24.04
-# Removes the application, data directory, and optional global launcher.
+#!/usr/bin/env bash
+# Uninstall the user-level MCSD Offline AI Assistant installation.
+# By default the knowledge base, database, downloaded model and settings in
+# ~/.local/share/mcsd-assistant are KEPT.  Pass --purge to delete them too.
+set -u
 
-echo "=== MCSD Uninstaller ==="
-
-# Remove global launcher if present
-if command -v mcsd &>/dev/null; then
-    rm -f /usr/local/bin/mcsd
-    echo "Removed global launcher at /usr/local/bin/mcsd"
-fi
-
-# Remove desktop entry
-rm -f "$HOME/.local/share/applications/mcsd.desktop"
-echo "Removed desktop entry at $HOME/.local/share/applications/mcsd.desktop"
-
-# Remove application directory
-APP_DIR="/mnt/c/Users/sagar/OneDrive/Documents/Default Project/MCSD-CLI"
-if [ -d "$APP_DIR" ]; then
-    echo "Application directory exists at $APP_DIR (kept; source files are preserved)"
-fi
-
-# Remove data directory
-DATA_DIR="${MCSD_HOME:-$HOME/.local/share/mcsd-assistant}"
-if [ -d "$DATA_DIR" ]; then
-    read -p "Remove data directory $DATA_DIR? (y/N) " choice
-    case "$choice" in
-        y|Y ) rm -rf "$DATA_DIR"; echo "Removed data directory." ;;
-        * ) echo "Kept data directory." ;;
+MCSD_HOME="${MCSD_HOME:-$HOME/.local/share/mcsd-assistant}"
+PURGE=0
+for arg in "$@"; do
+    case "$arg" in
+        --purge) PURGE=1 ;;
+        -h|--help)
+            echo "Usage: ./uninstall.sh [--purge]"
+            echo "  --purge   Also delete $MCSD_HOME (knowledge base, model, settings)."
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg (try --help)" >&2
+            exit 2
+            ;;
     esac
-else
-    echo "Data directory not found: $DATA_DIR"
+done
+
+echo "=== MCSD Offline AI Assistant - Uninstaller ==="
+
+LAUNCHER="$HOME/.local/bin/mcsd"
+if [ -f "$LAUNCHER" ]; then
+    rm -f "$LAUNCHER" && echo "Removed launcher: $LAUNCHER"
 fi
 
-# Remove AppImage if in /tmp
-rm -rf /tmp/appimage 2>/dev/null || true
-rm -rf /tmp/pyinstaller_work /tmp/pyinstaller_dist 2>/dev/null || true
-echo "Removed temporary build artifacts."
+DESKTOP_FILE="$HOME/.local/share/applications/mcsd.desktop"
+if [ -f "$DESKTOP_FILE" ]; then
+    rm -f "$DESKTOP_FILE" && echo "Removed desktop entry: $DESKTOP_FILE"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+    fi
+fi
+
+# Legacy system-wide launcher from older builds (only if removable by this user).
+if [ -f /usr/local/bin/mcsd ] && [ -w /usr/local/bin/mcsd ]; then
+    rm -f /usr/local/bin/mcsd && echo "Removed legacy /usr/local/bin/mcsd"
+fi
+
+if [ -d "$MCSD_HOME" ]; then
+    if [ "$PURGE" -eq 1 ]; then
+        rm -rf "$MCSD_HOME"
+        echo "Removed $MCSD_HOME (including user data)."
+    else
+        rm -rf "$MCSD_HOME/app" "$MCSD_HOME/venv"
+        echo "Removed application files and virtual environment from $MCSD_HOME."
+        echo "Kept user data (knowledge/, database/, models/, runtime/, config/, logs/)."
+        echo "To remove everything: $0 --purge"
+    fi
+else
+    echo "Data directory not found: $MCSD_HOME"
+fi
 
 echo ""
 echo "=== Uninstall complete ==="
-echo "Source files in $APP_DIR are preserved."
-echo "User data in $DATA_DIR has been optionally removed."

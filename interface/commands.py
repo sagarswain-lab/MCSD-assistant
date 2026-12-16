@@ -492,9 +492,15 @@ class CommandProcessor:
 
     @staticmethod
     def _looks_like_arm(text: str) -> bool:
+        # A reference such as "Lab 6 Question 4" must go to retrieval, not be
+        # mistaken for assembly because the question word happens to be "Q".
+        is_reference = bool(re.match(r"^\s*(?:show\s+|ask\s+|lab\s+\d+\s+)?"
+                                     r"(?:question|q)\s*\d+\b", text, re.I))
+        if is_reference:
+            return False
         return bool(re.search(
-            r"(?im)^\s*(?:\.global|\.text|\.word|_start:|MOV|LDR|STR|ADD|SUB|MUL|"
-            r"AND|ORR|EOR|MVN|B\b)",
+            r"(?im)^\s*(?:(?:\.global|\.text|\.word|_start:)(?:\s|$)|"
+            r"(?:MOV|LDR|STR|ADD|SUB|MUL|AND|ORR|EOR|MVN|B)\b)",
             text,
         )) or "@" in text
 
@@ -640,7 +646,7 @@ class CommandProcessor:
             self.config, stats, llm_status, bool(self.config.python_executable),
             self.arm.status(),
         )
-        if llm_status.running:
+        if llm_status.server_running:
             self.console.print("[green]Model server: running[/green]")
         if llm_status.log_tail and not llm_status.server_running:
             self.console.print("[dim]llama-server log tail:[/dim]")

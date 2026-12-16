@@ -1,43 +1,22 @@
-# PyInstaller build artifacts
-*.manifest
-*.spec
-
-# Virtual environment
-.venv/
-venv/
-env/
-
-# Model files (1.1 GB - not suitable for git)
-models/*.gguf
-
-# Build outputs
+# Build artifacts
+/build/
+/dist/
 /pyinstaller_dist/
-/tmp/pyinstaller_work/
-/tmp/appimage/
-
-# OS-specific
+*.deb
+*.AppImage
+*.part
 *.pyc
 __pycache__/
 *.db
-
-# .deb package (generated, not source)
-MCSD-Assistant_1.0.0_amd64.deb
-
-# User data (preserved separately)
+.pytest_cache/
+# Local virtual environments (install.sh puts its venv in the data dir)
+.venv/
+venv/
+env/
+# Model files (1.1 GB - not suitable for git)
+models/*.gguf
+# User data (preserved separately under ~/.local/share/mcsd-assistant)
 .mcsd-assistant/
 .local/share/mcsd-assistant/
-
-# Test/cache artifacts
-.pytest_cache/
-*.part
-
-# Jupyter notebooks
-*.ipynb
-
-# Large data files
+# Downloaded archives
 *.zip
-
-# Docker/WSL specific paths
-/dmnt/c/
-/run/
-/tmp/*

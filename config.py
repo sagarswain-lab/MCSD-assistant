@@ -229,7 +229,9 @@ class Config:
         configured = str(self.get("execution.python", "python3"))
         if configured:
             found = shutil.which(configured)
-            if found:
+            # On Windows, "python3" may resolve to the Microsoft Store
+            # placeholder stub; ignore it and fall back to the running venv.
+            if found and "WindowsApps" not in found:
                 return found
             p = Path(configured).expanduser()
             if p.is_file():
