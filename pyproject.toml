@@ -1,0 +1,17 @@
+[project]
+name = "mcsd-assistant"
+version = "1.0.0"
+description = "Offline-first MCSD laboratory assistant"
+requires-python = ">=3.9"
+dependencies = [
+  "rich>=13.7,<16",
+  "python-docx>=1.1,<2",
+  "pypdf>=4.0,<7",
+]
+
+[project.scripts]
+mcsd = "mcsd:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

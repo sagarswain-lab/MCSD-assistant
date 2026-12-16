@@ -1,0 +1,32 @@
+{
+  "app": {
+    "name": "MCSD Offline AI Assistant",
+    "version": "1.0.0",
+    "course": "Modern Computing Systems Design (CSE 2221)"
+  },
+  "model": {
+    "name": "Qwen2.5-1.5B-Instruct",
+    "backend": "llama.cpp",
+    "filename": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "download_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "llama_server": "",
+    "context_size": 4096,
+    "threads": 4,
+    "max_tokens": 512,
+    "temperature": 0.25,
+    "startup_timeout_seconds": 150,
+    "request_timeout_seconds": 240
+  },
+  "execution": {
+    "python": "python3",
+    "timeout_seconds": 10,
+    "arm_timeout_seconds": 10,
+    "max_output_chars": 20000
+  },
+  "retrieval": {
+    "limit": 5
+  },
+  "ui": {
+    "show_banner": true
+  }
+}
