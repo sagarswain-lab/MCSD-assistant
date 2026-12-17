@@ -58,13 +58,11 @@ Target platform: Ubuntu 22.04 / 24.04, CPU-only, 8 GB RAM.
   offline); the app itself can be installed with `--skip-model` and used
   without a model for retrieval/execution/ARM analysis.
 
-**Lab documents are not in this repository.** The Lab 1–6 DOCX/PDF/ZIP files
-are course material and are intentionally not uploaded to GitHub. Each user
-must supply their own copy on the PC. To avoid a separate import step, put
-`MCSD_Lab_1-6_Documents.zip` next to `install.sh` before installing (or in
-`~/Downloads`): `install.sh` imports it automatically. You can also place a
-`documents/` folder next to `install.sh`, or import manually later with
-`mcsd import <path>`.
+**Lab 1–6 documents are included.** The repository contains
+`MCSD_Lab_1-6_Documents.zip` with `Lab-1.docx` through `Lab-6.docx`, and
+`install.sh` imports it automatically during installation (no separate import
+step needed). You can also import additional DOCX/PDF/TXT/ZIP files or folders
+later with `mcsd import <path>`.
 
 ## Quick start on another Ubuntu PC
 
@@ -72,32 +70,28 @@ Clone the repository and run the user-level installer (no administrator rights
 required; the virtual environment is created and used automatically):
 
 ```bash
-# 1. Clone the repository
+# 1. Clone the repository (includes MCSD_Lab_1-6_Documents.zip)
 git clone https://github.com/sagarswain-lab/MCSD-assistant.git
 cd MCSD-assistant
 
-# 2. Put YOUR OWN Lab 1-6 documents here so they are imported automatically
-#    during install (optional; the repo does not contain academic files).
-#    The installer also auto-detects ~/Downloads/MCSD_Lab_1-6_Documents.zip.
-cp /path/to/MCSD_Lab_1-6_Documents.zip .
-
-# 3. Install the app, Python dependencies, local model and llama.cpp runtime
-#    (around 1.2 GB download once; no sudo needed; resumable if interrupted)
+# 2. Install the app, Python dependencies, local model and llama.cpp runtime.
+#    The installer also imports MCSD_Lab_1-6_Documents.zip automatically.
+#    (~1.2 GB download once; no sudo needed; resumable if interrupted)
 ./install.sh
 
-# 4. Make `mcsd` available in the current shell (new terminals pick it up
+# 3. Make `mcsd` available in the current shell (new terminals pick it up
 #    automatically; this works in both zsh and bash)
 export PATH="$HOME/.local/bin:$PATH"
 
-# 5. Verify the setup and start using the assistant
+# 4. Verify the setup and start using the assistant
 mcsd doctor
 mcsd
 ```
 
-If you did not copy the documents before installing, import them afterwards:
+To re-import the bundled labs or add more documents afterwards:
 
 ```bash
-mcsd import /path/to/MCSD_Lab_1-6_Documents.zip
+mcsd import MCSD_Lab_1-6_Documents.zip
 mcsd documents
 ```
 
@@ -129,9 +123,9 @@ cd MCSD-assistant
    has to activate it manually).
 2. Installs the Python dependencies from `requirements.txt`.
 3. Initialises the SQLite knowledge base (`~/.local/share/mcsd-assistant/database`)
-   and auto-imports `MCSD_Lab_1-6_Documents.zip` if it is present in the cloned
-   repository folder, a `documents/` folder, or `~/Downloads`, or if
-   `MCSD_DOCUMENTS` points to it.
+   and auto-imports the bundled `MCSD_Lab_1-6_Documents.zip` (or a local
+   `documents/` folder, `~/Downloads/MCSD_Lab_1-6_Documents.zip`, or
+   `MCSD_DOCUMENTS` if set).
 4. Creates the launcher `~/.local/bin/mcsd`, adds `~/.local/bin` to `PATH` in
    your shell startup files if needed, and installs a desktop entry
    (`~/.local/share/applications/mcsd.desktop`, `Terminal=true`).
@@ -160,12 +154,15 @@ python3 -m venv .venv
 
 ## Using MCSD
 
-```bash
-# 1. Import lab documents (ZIP, DOCX, PDF, TXT, code files or folders)
-mcsd import ~/Downloads/MCSD_Lab_1-6_Documents.zip
+The Lab 1–6 documents are imported automatically by `./install.sh`. To add more
+documents (ZIP, DOCX, PDF, TXT, code files or folders), run `mcsd import`.
 
-# 2. Check everything is wired up
+```bash
+# 1. Check everything is wired up
 mcsd doctor
+
+# 2. (Optional) import additional documents
+mcsd import ~/Downloads/extra_documents.zip
 
 # 3. Launch the interactive shell (or run subcommands directly)
 mcsd

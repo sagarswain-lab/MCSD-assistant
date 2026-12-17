@@ -165,9 +165,8 @@ if [ -n "$IMPORT_SOURCE" ]; then
         echo "WARNING: document import failed; run 'mcsd import \"$IMPORT_SOURCE\"' after installation."
     fi
 else
-    echo "Lab documents: none found locally (not included in the repository)."
-    echo "  Put MCSD_Lab_1-6_Documents.zip next to install.sh (or in ~/Downloads)"
-    echo "  and re-run ./install.sh, or run: mcsd import /path/to/MCSD_Lab_1-6_Documents.zip"
+    echo "Lab documents: MCSD_Lab_1-6_Documents.zip not found next to install.sh."
+    echo "  Run 'mcsd import /path/to/MCSD_Lab_1-6_Documents.zip' after installation."
 fi
 
 # ---------------------------------------------------------------------------

@@ -1164,6 +1164,14 @@ def test_shell_scripts_parse_with_bash() -> None:
         assert result.returncode == 0, f"{name}: {result.stderr}"
 
 
+def test_bundled_lab_documents_archive_present() -> None:
+    archive = REPO_ROOT / "MCSD_Lab_1-6_Documents.zip"
+    assert archive.is_file(), "bundled lab archive must be tracked in the repo"
+    with zipfile.ZipFile(archive) as zf:
+        names = set(zf.namelist())
+    assert {f"Lab-{i}.docx" for i in range(1, 7)} <= names
+
+
 def test_license_and_third_party_notices_present() -> None:
     assert "MIT License" in (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
     notices = (REPO_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")

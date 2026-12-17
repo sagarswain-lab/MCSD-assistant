@@ -18,5 +18,6 @@ models/*.gguf
 # User data (preserved separately under ~/.local/share/mcsd-assistant)
 .mcsd-assistant/
 .local/share/mcsd-assistant/
-# Downloaded archives
+# Downloaded archives (the bundled lab archive is tracked on purpose)
 *.zip
+!MCSD_Lab_1-6_Documents.zip
