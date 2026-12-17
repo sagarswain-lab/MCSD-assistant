@@ -145,6 +145,31 @@ echo "Dependencies installed (Rich, python-docx, pypdf)."
 "$VENV_PY" "$APP_DIR/mcsd.py" reindex >/dev/null
 echo "Knowledge database ready: $MCSD_HOME/database/mcsd.sqlite3"
 
+# Auto-import lab documents if the user placed them locally (they are not
+# distributed in the git repository).
+IMPORT_SOURCE=""
+if [ -n "${MCSD_DOCUMENTS:-}" ]; then
+    IMPORT_SOURCE="$MCSD_DOCUMENTS"
+elif [ -f "$SCRIPT_DIR/MCSD_Lab_1-6_Documents.zip" ]; then
+    IMPORT_SOURCE="$SCRIPT_DIR/MCSD_Lab_1-6_Documents.zip"
+elif [ -d "$SCRIPT_DIR/documents" ]; then
+    IMPORT_SOURCE="$SCRIPT_DIR/documents"
+elif [ -f "$HOME/Downloads/MCSD_Lab_1-6_Documents.zip" ]; then
+    IMPORT_SOURCE="$HOME/Downloads/MCSD_Lab_1-6_Documents.zip"
+fi
+if [ -n "$IMPORT_SOURCE" ]; then
+    echo "Importing lab documents from: $IMPORT_SOURCE"
+    if "$VENV_PY" "$APP_DIR/mcsd.py" import "$IMPORT_SOURCE" >/dev/null; then
+        echo "Lab documents imported."
+    else
+        echo "WARNING: document import failed; run 'mcsd import \"$IMPORT_SOURCE\"' after installation."
+    fi
+else
+    echo "Lab documents: none found locally (not included in the repository)."
+    echo "  Put MCSD_Lab_1-6_Documents.zip next to install.sh (or in ~/Downloads)"
+    echo "  and re-run ./install.sh, or run: mcsd import /path/to/MCSD_Lab_1-6_Documents.zip"
+fi
+
 # ---------------------------------------------------------------------------
 # 6. Install the per-user `mcsd` launcher and desktop entry
 # ---------------------------------------------------------------------------
@@ -173,7 +198,10 @@ case ":$PATH:" in
             fi
         done
         echo "Note: added ~/.local/bin to PATH in your shell startup file(s)."
-        echo "      Open a new terminal, or run: export PATH=\"\$HOME/.local/bin:\$PATH\""
+        echo "      Open a new terminal, or reload your shell now:"
+        echo "        zsh:  source ~/.zshrc"
+        echo "        bash: source ~/.bashrc"
+        echo "      Or for the current shell only: export PATH=\"\$HOME/.local/bin:\$PATH\""
         ;;
 esac
 
@@ -214,7 +242,8 @@ echo ""
 echo "=========================================="
 echo "  Installation complete"
 echo "=========================================="
+echo "Reload your shell first:         source ~/.zshrc   (or source ~/.bashrc)"
 echo "Launch from any directory with:  mcsd"
-echo "Then import lab documents:       mcsd import \"MCSD_Lab_1-6_Documents.zip\""
+echo "Import lab documents if not yet: mcsd import /path/to/MCSD_Lab_1-6_Documents.zip"
 echo "Check the installation:          mcsd doctor"
 echo "Data directory (preserved):      $MCSD_HOME"

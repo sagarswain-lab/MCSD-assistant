@@ -44,8 +44,10 @@ required. The model and llama.cpp runtime are downloaded per user by
 
 ## Verification (WSL2 Ubuntu 24.04, Python 3.12.3)
 
-- `pytest tests/` — **74 passed** (self-contained fixtures, no external files);
-  on the Windows host **73 passed, 1 skipped** (Linux-only runtime installer test).
+- `pytest tests/` — **76 passed** (self-contained fixtures, no external files);
+  on the Windows host **75 passed, 1 skipped** (Linux-only runtime installer test).
+- Resumable model download retries after read timeouts and keeps `.part` files
+  for continuation; verified with unit tests and installer fallback.
 - `./install.sh --skip-model` in a sandbox `HOME` — installed app copy, venv,
   dependencies, SQLite database, `~/.local/bin/mcsd` launcher and desktop entry;
   imported the 6 lab documents (60 questions) and ran status/search/ask.

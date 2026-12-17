@@ -1016,6 +1016,69 @@ def test_llm_status_ready_flag_and_fields(config: Config) -> None:
     assert not hasattr(status, "running")
 
 
+def test_download_model_resumes_after_read_timeout(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine import llm as llm_module
+    from engine.llm import LLMEngine
+
+    monkeypatch.setattr(llm_module.time, "sleep", lambda _seconds: None)
+    calls: list[tuple[str | None, float]] = []
+
+    class FakeResponse:
+        def __init__(self, chunks: list[Any], headers: dict[str, str], status: int) -> None:
+            self._chunks = list(chunks)
+            self.headers = headers
+            self.status = status
+            self.closed = False
+
+        def read(self, _size: int = -1) -> bytes:
+            item = self._chunks.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        def close(self) -> None:
+            self.closed = True
+
+    def fake_urlopen(request: Any, timeout: float = 0) -> FakeResponse:
+        range_header = request.get_header("Range")
+        calls.append((range_header, timeout))
+        if range_header is None:
+            return FakeResponse(
+                [b"abc", TimeoutError("The read operation timed out")],
+                {"Content-Length": "6"}, 200,
+            )
+        assert range_header == "bytes=3-"
+        return FakeResponse(
+            [b"def", b""],
+            {"Content-Length": "3", "Content-Range": "bytes 3-5/6"}, 206,
+        )
+
+    monkeypatch.setattr(llm_module.urllib.request, "urlopen", fake_urlopen)
+    engine = LLMEngine(config)
+    path = engine.download_model()
+    assert path.read_bytes() == b"abcdef"
+    assert not path.with_suffix(path.suffix + ".part").exists()
+    assert len(calls) == 2
+    assert calls[0][0] is None and calls[1][0] == "bytes=3-"
+    assert all(timeout == 120 for _, timeout in calls)
+
+
+def test_download_model_failure_is_reported_and_partial_kept(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from engine import llm as llm_module
+    from engine.llm import LLMEngine, LLMUnavailable
+
+    monkeypatch.setattr(llm_module.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(llm_module.urllib.request, "urlopen",
+                        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out")))
+    engine = LLMEngine(config)
+    with pytest.raises(LLMUnavailable, match="Partial download"):
+        engine.download_model()
+
+
 # ---------------------------------------------------------------------------
 # Packaging scripts / docs integrity
 # ---------------------------------------------------------------------------
@@ -1051,6 +1114,8 @@ def test_install_script_creates_user_launcher_and_desktop_entry() -> None:
     assert "requirements.txt" in script
     assert "MCSD_CONFIG" not in script
     assert "--skip-model" in script
+    assert "MCSD_Lab_1-6_Documents.zip" in script
+    assert "MCSD_DOCUMENTS" in script
 
 
 def test_offline_operations_do_not_touch_network(

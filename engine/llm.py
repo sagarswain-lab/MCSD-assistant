@@ -7,8 +7,10 @@ used; llama-server binds to loopback and ``--offline`` is passed.
 from __future__ import annotations
 
 import atexit
+import http.client
 import json
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -302,40 +304,84 @@ class LLMEngine:
     # Model download
     # ------------------------------------------------------------------
     def download_model(self, progress: Callable[[int, int], None] | None = None) -> Path:
-        """Download the configured GGUF, supporting a resumable partial file."""
+        """Download the configured GGUF, resuming and retrying after disconnects.
+
+        Large downloads from Hugging Face can stall mid-stream.  Each attempt
+        keeps the bytes already written to ``<model>.part`` and sends a Range
+        request to continue where the previous attempt stopped.
+        """
         url = str(self.config.get("model.download_url", ""))
         if not url:
             raise LLMUnavailable("No model.download_url is configured.")
         destination = self.config.model_path
         destination.parent.mkdir(parents=True, exist_ok=True)
         partial = destination.with_suffix(destination.suffix + ".part")
-        existing = partial.stat().st_size if partial.exists() else 0
-        headers = {}
-        if existing:
-            headers["Range"] = f"bytes={existing}-"
-        request = urllib.request.Request(url, headers=headers)
-        try:
-            response = urllib.request.urlopen(request, timeout=60)
-        except urllib.error.URLError as exc:
-            raise LLMUnavailable(f"Could not download model: {exc}") from exc
-        if existing and response.status == 200:
-            # Server ignored the range request; restart deterministically.
-            existing = 0
-            partial.unlink(missing_ok=True)
-        total = int(response.headers.get("Content-Length", "0")) + existing
-        mode = "ab" if existing else "wb"
-        downloaded = existing
-        with partial.open(mode) as handle:
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                downloaded += len(chunk)
-                if progress:
-                    progress(downloaded, total)
-        partial.replace(destination)
-        return destination
+        attempts = 10
+        last_error: Exception | None = None
+
+        for attempt in range(attempts):
+            existing = partial.stat().st_size if partial.exists() else 0
+            headers = {"Range": f"bytes={existing}-"} if existing else {}
+            request = urllib.request.Request(url, headers=headers)
+            try:
+                response = urllib.request.urlopen(request, timeout=120)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 416 and existing:
+                    # The partial file may already be the complete model (or
+                    # an invalid range); check Content-Range before restarting.
+                    content_range = ""
+                    if exc.headers is not None:
+                        content_range = exc.headers.get("Content-Range", "") or ""
+                    match = re.search(r"/(\d+)\s*$", content_range)
+                    if match and existing >= int(match.group(1)):
+                        partial.replace(destination)
+                        return destination
+                    partial.unlink(missing_ok=True)
+                    last_error = exc
+                    continue
+                if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                    raise LLMUnavailable(
+                        f"Could not download model: HTTP {exc.code} {exc.reason}"
+                    ) from exc
+                last_error = exc
+            except (urllib.error.URLError, OSError) as exc:
+                last_error = exc
+            else:
+                try:
+                    if existing and getattr(response, "status", 200) == 200:
+                        # Server ignored the range request; restart cleanly.
+                        existing = 0
+                        partial.unlink(missing_ok=True)
+                    content_length = int(response.headers.get("Content-Length", "0") or 0)
+                    total = content_length + existing
+                    downloaded = existing
+                    with partial.open("ab" if existing else "wb") as handle:
+                        while True:
+                            chunk = response.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            handle.write(chunk)
+                            downloaded += len(chunk)
+                            if progress:
+                                progress(downloaded, total)
+                    partial.replace(destination)
+                    return destination
+                except (OSError, http.client.HTTPException) as exc:
+                    last_error = exc
+                finally:
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+            if attempt < attempts - 1:
+                time.sleep(min(2 ** min(attempt, 4), 10))
+
+        size = partial.stat().st_size if partial.exists() else 0
+        raise LLMUnavailable(
+            f"Could not download model after {attempts} attempts: {last_error}. "
+            f"Partial download ({size} bytes) was kept; run 'mcsd model install' "
+            "again to resume."
+        )
 
     def warmup(self) -> None:
         with self._lock:

@@ -60,7 +60,11 @@ Target platform: Ubuntu 22.04 / 24.04, CPU-only, 8 GB RAM.
 
 **Lab documents are not in this repository.** The Lab 1–6 DOCX/PDF/ZIP files
 are course material and are intentionally not uploaded to GitHub. Each user
-must supply their own copy and import it locally (step 4 below).
+must supply their own copy on the PC. To avoid a separate import step, put
+`MCSD_Lab_1-6_Documents.zip` next to `install.sh` before installing (or in
+`~/Downloads`): `install.sh` imports it automatically. You can also place a
+`documents/` folder next to `install.sh`, or import manually later with
+`mcsd import <path>`.
 
 ## Quick start on another Ubuntu PC
 
@@ -72,26 +76,36 @@ required; the virtual environment is created and used automatically):
 git clone https://github.com/sagarswain-lab/MCSD-assistant.git
 cd MCSD-assistant
 
-# 2. Install the app, Python dependencies, local model and llama.cpp runtime
-#    (around 1.2 GB download once; no sudo needed)
+# 2. Put YOUR OWN Lab 1-6 documents here so they are imported automatically
+#    during install (optional; the repo does not contain academic files).
+#    The installer also auto-detects ~/Downloads/MCSD_Lab_1-6_Documents.zip.
+cp /path/to/MCSD_Lab_1-6_Documents.zip .
+
+# 3. Install the app, Python dependencies, local model and llama.cpp runtime
+#    (around 1.2 GB download once; no sudo needed; resumable if interrupted)
 ./install.sh
 
-# 3. Reload your shell so the `mcsd` launcher is on PATH
-source ~/.bashrc
-
-# 4. Import YOUR OWN Lab 1-6 documents (ZIP, DOCX, PDF, TXT or a folder)
-#    Replace the path with the actual place you saved the lab files.
-mcsd import ~/Downloads/MCSD_Lab_1-6_Documents.zip
+# 4. Make `mcsd` available in the current shell (new terminals pick it up
+#    automatically; this works in both zsh and bash)
+export PATH="$HOME/.local/bin:$PATH"
 
 # 5. Verify the setup and start using the assistant
 mcsd doctor
 mcsd
 ```
 
+If you did not copy the documents before installing, import them afterwards:
+
+```bash
+mcsd import /path/to/MCSD_Lab_1-6_Documents.zip
+mcsd documents
+```
+
 If `./install.sh` says permission denied (for example if the executable bit was
 lost while copying), run it as `bash install.sh`. To install without
 downloading the model yet (retrieval, Python execution and ARM analysis still
-work), use `./install.sh --skip-model` and later run `mcsd model install`.
+work), use `./install.sh --skip-model` and later run `mcsd model install`
+(a partial model download is resumed automatically).
 Then inside the interactive shell try:
 
 ```text
@@ -114,7 +128,10 @@ cd MCSD-assistant
    virtual environment in `~/.local/share/mcsd-assistant/venv` (the user never
    has to activate it manually).
 2. Installs the Python dependencies from `requirements.txt`.
-3. Initialises the SQLite knowledge base (`~/.local/share/mcsd-assistant/database`).
+3. Initialises the SQLite knowledge base (`~/.local/share/mcsd-assistant/database`)
+   and auto-imports `MCSD_Lab_1-6_Documents.zip` if it is present in the cloned
+   repository folder, a `documents/` folder, or `~/Downloads`, or if
+   `MCSD_DOCUMENTS` points to it.
 4. Creates the launcher `~/.local/bin/mcsd`, adds `~/.local/bin` to `PATH` in
    your shell startup files if needed, and installs a desktop entry
    (`~/.local/share/applications/mcsd.desktop`, `Terminal=true`).
