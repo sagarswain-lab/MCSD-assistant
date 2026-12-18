@@ -698,7 +698,9 @@ class CommandProcessor:
             return True
         lab, number, section = parse_lab_question(line)
         if lab is not None and re.match(r"^\s*lab\s", line, re.I):
-            self._lab(str(lab))
+            # Keep the full line when a question number is present so that
+            # "lab 3 2" and "lab 3 question 2" open question 2, not the lab list.
+            self._lab(line if number is not None else str(lab))
             return True
         result = self.search.search(line)
         question = result.get("exact")
