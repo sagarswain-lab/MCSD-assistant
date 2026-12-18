@@ -217,10 +217,19 @@ class CommandProcessor:
     def _lab(self, argument: str) -> None:
         if not argument:
             argument = self.console.input("Lab number (1-6): ").strip()
+        if not argument:
+            return
+        parsed_query = argument if re.search(r"\blab\b", argument, re.I) else "lab " + argument
+        lab, number, section = parse_lab_question(parsed_query)
+        if lab is not None and number is not None:
+            question = self.db.get_question(lab, number, section=section)
+            if question:
+                self._render_question(question, explain=False)
+                return
         try:
-            lab = int(argument)
+            lab = int(argument.split()[0])
         except ValueError:
-            self.console.print("[yellow]Please give a lab number, e.g. /lab 4.[/yellow]")
+            self.console.print("[yellow]Please give a lab number, e.g. /lab 4 or /lab 6 2.[/yellow]")
             return
         questions = self.db.questions(lab_number=lab)
         if not questions:

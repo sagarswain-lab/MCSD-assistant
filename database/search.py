@@ -57,6 +57,12 @@ def parse_lab_question(query: str) -> tuple[int | None, str | None, str | None]:
             r"([0-9]{1,3}|[ivx]{1,4})\b",
             query, re.I,
         )
+    if not q_match and lab is not None:
+        # Shorthand: "Lab 6 2" means "Lab 6 Question 2".
+        q_match = re.search(
+            r"\blab\s*[-#]?\s*" + str(lab) + r"\s+([0-9]{1,3}|[ivx]{1,4})\b",
+            query, re.I,
+        )
     qnum = q_match.group(1) if q_match else None
     section = None
     if re.search(r"\bpre[\s-]?lab\b", query, re.I):
