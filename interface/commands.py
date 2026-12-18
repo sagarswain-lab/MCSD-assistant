@@ -697,7 +697,7 @@ class CommandProcessor:
         if self._try_bitwise(line):
             return True
         lab, number, section = parse_lab_question(line)
-        if lab is not None and number is None and re.match(r"^\s*(?:show\s+)?lab\s", line, re.I):
+        if lab is not None and re.match(r"^\s*lab\s", line, re.I):
             self._lab(str(lab))
             return True
         result = self.search.search(line)
